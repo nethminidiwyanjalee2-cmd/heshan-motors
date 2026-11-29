@@ -8,7 +8,6 @@ import { adjustStock, createItem, deleteItem, updateItem } from '@/lib/actions';
 import Modal from '@/components/Modal';
 import Pagination from '@/components/Pagination';
 import { useUserRole } from "@/lib/useUserRole";
-import { DEFAULT_LABEL, loadLabelSettings, normalizeLabel, printLabels, saveLabelSettings } from '@/lib/labelPrint';
 
 const PAGE_SIZE = 20;
 const EMPTY = {
@@ -37,11 +36,6 @@ export default function InventoryPage() {
   const [stock, setStock] = useState({ change: '', reason: '' });
   const [barcodeFor, setBarcodeFor] = useState(null);
   const svgRef = useRef(null);
-  const [labelCfg, setLabelCfg] = useState(DEFAULT_LABEL);
-  const [labelCopies, setLabelCopies] = useState('1');
-
-  // Label size is saved per device (each PC has its own printer and roll)
-  useEffect(() => { setLabelCfg(loadLabelSettings()); }, []);
 
   // Manager හෝ Admin ද යන්න පරීක්ෂා කරන Condition එක
   const isManager = role === 'manager' || role === 'ADMIN';
@@ -86,36 +80,36 @@ export default function InventoryPage() {
 
   const setF = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
-  async function save() {
-    // 1. Mandatory Fields පරීක්ෂා කිරීම (Validation)
-    if (!form.name.trim()) {
-      return toast('Please enter an Item Name', 'error');
-    }
+async function save() {
+  // 1. Mandatory Fields පරීක්ෂා කිරීම (Validation)
+  if (!form.name.trim()) {
+    return toast('Please enter an Item Name', 'error');
+  }
 
-    if (form.price === '' || form.price === null || isNaN(Number(form.price))) {
-      return toast('Please enter a valid Selling Price', 'error');
-    }
+  if (form.price === '' || form.price === null || isNaN(Number(form.price))) {
+    return toast('Please enter a valid Selling Price', 'error');
+  }
 
-    // අලුතින් Item එකක් Add කරද්දී පමණක් Opening Stock Qty එක අනිවාර්ය කරයි
-    if (!form.id && (form.stockQty === '' || form.stockQty === null || isNaN(Number(form.stockQty)))) {
-      return toast('Please enter an Opening Stock Quantity', 'error');
-    }
+  // අලුතින් Item එකක් Add කරද්දී පමණක් Opening Stock Qty එක අනිවාර්ය කරයි
+  if (!form.id && (form.stockQty === '' || form.stockQty === null || isNaN(Number(form.stockQty)))) {
+    return toast('Please enter an Opening Stock Quantity', 'error');
+  }
 
-    const isOil = form.category === 'Oil' || form.category === 'Lubricants';
+  const isOil = form.category === 'Oil' || form.category === 'Lubricants';
 
-    try {
-      if (form.id) {
-        if (!form.id.startsWith('mock-')) {
-          try {
-            await updateItem(form.id, form);
-          } catch (err) {
-            console.warn('Backend updateItem error, syncing local state:', err);
-          }
+  try {
+    if (form.id) {
+      if (!form.id.startsWith('mock-')) {
+        try {
+          await updateItem(form.id, form);
+        } catch (err) {
+          console.warn('Backend updateItem error, syncing local state:', err);
         }
-        setLocalItems((prev) =>
-          prev.map((i) =>
-            i.id === form.id
-              ? {
+      }
+      setLocalItems((prev) =>
+        prev.map((i) =>
+          i.id === form.id
+            ? {
                 ...i,
                 name: form.name.trim(),
                 category: form.category || 'Spare Parts',
@@ -127,49 +121,49 @@ export default function InventoryPage() {
                 reorderLevel: Number(form.reorderLevel) || 5,
                 notes: (form.notes || '').trim(),
               }
-              : i
-          )
-        );
-        toast('Item updated', 'success');
-      } else {
-        let newBarcode = form.barcode?.trim();
-        if (!newBarcode) {
-          const maxNum = (activeItems || []).reduce((max, it) => {
-            const m = (it.barcode || '').match(/^SP(\d+)$/);
-            return m ? Math.max(max, parseInt(m[1], 10)) : max;
-          }, 0);
-          newBarcode = `SP${String(maxNum + 1).padStart(5, '0')}`;
-        }
-        const newItem = {
-          id: `item-${Date.now()}`,
-          name: form.name.trim(),
-          category: form.category || 'Spare Parts',
-          unitType: isOil ? (form.unitType || 'Liters') : '',
-          capacity: isOil ? (form.capacity || '').trim() : '',
-          barcode: newBarcode,
-          vehicleType: (form.vehicleType || '').trim(),
-          price: Number(form.price) || 0,
-          costPrice: Number(form.costPrice) || 0,
-          stockQty: Math.trunc(Number(form.stockQty) || 0),
-          reorderLevel: Number(form.reorderLevel) || 5,
-          notes: (form.notes || '').trim(),
-          isActive: true,
-          createdAt: new Date().toISOString(),
-        };
-
-        try {
-          await createItem(allItems, form);
-        } catch (err) {
-          console.warn('Backend createItem error, syncing local state:', err);
-        }
-        setLocalItems((prev) => [newItem, ...prev]);
-        toast('Item added', 'success');
+            : i
+        )
+      );
+      toast('Item updated', 'success');
+    } else {
+      let newBarcode = form.barcode?.trim();
+      if (!newBarcode) {
+        const maxNum = (activeItems || []).reduce((max, it) => {
+          const m = (it.barcode || '').match(/^SP(\d+)$/);
+          return m ? Math.max(max, parseInt(m[1], 10)) : max;
+        }, 0);
+        newBarcode = `SP${String(maxNum + 1).padStart(5, '0')}`;
       }
-      setForm(null);
-    } catch (e) {
-      toast(e.message, 'error');
+      const newItem = {
+        id: `item-${Date.now()}`,
+        name: form.name.trim(),
+        category: form.category || 'Spare Parts',
+        unitType: isOil ? (form.unitType || 'Liters') : '',
+        capacity: isOil ? (form.capacity || '').trim() : '',
+        barcode: newBarcode,
+        vehicleType: (form.vehicleType || '').trim(),
+        price: Number(form.price) || 0,
+        costPrice: Number(form.costPrice) || 0,
+        stockQty: Math.trunc(Number(form.stockQty) || 0),
+        reorderLevel: Number(form.reorderLevel) || 5,
+        notes: (form.notes || '').trim(),
+        isActive: true,
+        createdAt: new Date().toISOString(),
+      };
+
+      try {
+        await createItem(allItems, form);
+      } catch (err) {
+        console.warn('Backend createItem error, syncing local state:', err);
+      }
+      setLocalItems((prev) => [newItem, ...prev]);
+      toast('Item added', 'success');
     }
+    setForm(null);
+  } catch (e) {
+    toast(e.message, 'error');
   }
+}
 
   async function remove(item) {
     if (!confirm(`Remove "${item.name}" from inventory?`)) return;
@@ -195,8 +189,8 @@ export default function InventoryPage() {
     if (stockFor.stockQty + change < 0) return toast('Stock cannot go below 0', 'error');
 
     try {
-      await adjustStock(stockFor, change, stock.reason);
-      const newQty = Math.max(0, Number(stockFor.stockQty) + change);
+          await adjustStock(stockFor, change, stock.reason);
+          const newQty = Math.max(0, Number(stockFor.stockQty) + change);
 
       setLocalItems((prev) => {
         const exists = prev.some((i) => i.id === stockFor.id);
@@ -216,19 +210,114 @@ export default function InventoryPage() {
   }
 
 
-  // Barcode label printing — label size is saved on this device (see lib/labelPrint.js)
+  // Barcode Print Function — portrait thermal label (50mm wide × 80mm tall)
   function printBarcode() {
-    if (!barcodeFor) return;
-    const settings = normalizeLabel(labelCfg);
-    setLabelCfg(settings);
-    saveLabelSettings(settings);
-    printLabels({
-      name: barcodeFor.name,
-      price: barcodeFor.price || 0,
-      barcode: barcodeFor.barcode,
-      copies: labelCopies,
-      settings,
-    });
+    if (!svgRef.current) return;
+
+    const copiesStr = window.prompt('How many labels to print?', '1');
+    if (copiesStr === null) return;
+    const copies = Math.max(1, Math.min(100, parseInt(copiesStr, 10) || 1));
+
+    // Clone the preview SVG and strip fixed width/height so it scales freely
+    const rawSvg = svgRef.current.cloneNode(true);
+    rawSvg.removeAttribute('width');
+    rawSvg.removeAttribute('height');
+    rawSvg.style.cssText = '';
+    const svgHTML = rawSvg.outerHTML;
+
+    const esc = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    const name = esc(barcodeFor?.name || '');
+    const price = barcodeFor?.price || 0;
+
+    // Each label is a fixed 50mm x 80mm block — nothing can overflow into the next sticker
+    const label = `
+<div class="lbl">
+  <div class="lname">${name}</div>
+  <div class="bars">${svgHTML}</div>
+  <div class="code">${esc(barcodeFor?.barcode || '')}</div>
+  <div class="price">Rs. ${esc(price)}</div>
+</div>`;
+
+    const w = window.open('', '_blank');
+    if (!w) {
+      alert('Please allow pop-ups for this website in your browser settings to print barcode labels.');
+      return;
+    }
+
+    w.document.write(`<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Label — ${name}</title>
+<style>
+  /* Portrait 50mm x 80mm — matches the physical sticker roll */
+  @page { size: 50mm 80mm; margin: 0; }
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 50mm;
+    background: #fff;
+    font-family: Arial, Helvetica, sans-serif;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  /* Each label is EXACTLY the page size with hard overflow: hidden
+     so the browser can never push content onto the next sticker */
+  .lbl {
+    width: 50mm;
+    height: 80mm;
+    overflow: hidden;
+    display: grid;
+    grid-template-rows: auto 1fr auto auto;
+    align-items: center;
+    padding: 2.5mm 3mm;
+    text-align: center;
+    page-break-after: always;
+    break-after: page;
+  }
+  .lbl:last-child { page-break-after: auto; break-after: auto; }
+  .lname {
+    font-size: 3.2mm;
+    font-weight: 700;
+    line-height: 1.25;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    word-break: break-word;
+    padding-bottom: 1mm;
+  }
+  /* Bars fill the flexible middle row but are capped so they never overflow */
+  .bars { min-height: 0; display: flex; align-items: center; }
+  .bars svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 42mm;
+  }
+  .code {
+    font-size: 2.5mm;
+    letter-spacing: 0.3mm;
+    padding-top: 0.8mm;
+  }
+  .price {
+    font-size: 4mm;
+    font-weight: 700;
+    padding-top: 1mm;
+  }
+</style>
+</head>
+<body>
+${Array(copies).fill(label).join('')}
+<script>
+  window.onload = function () {
+    window.onafterprint = function () { window.close(); };
+    window.focus();
+    window.print();
+  };
+<\/script>
+</body>
+</html>`);
+    w.document.close();
   }
 
   if (loading) return <div style={{ padding: 20 }}>Loading Inventory...</div>;
@@ -243,7 +332,7 @@ export default function InventoryPage() {
             Manage your product categories, prices, stock levels and barcodes
           </p>
         </div>
-
+        
         {/* Manager/Admin සඳහා පමණක් Add New Item Button එක පෙන්වයි */}
         {isManager && (
           <button
@@ -404,7 +493,7 @@ export default function InventoryPage() {
         {form && (
           <>
             <h2>{form.id ? 'Edit Item' : 'Add New Item'}</h2>
-
+            
             <div className="grid-2">
               <div className="field">
                 <label>Category</label>
@@ -542,11 +631,11 @@ export default function InventoryPage() {
                   placeholder="0"
                   value={form.stockQty}
                   onChange={(e) => {
-                    // Minus (-) ලකුණු සහ අකුරු ඉවත් කර ධන අංක පමණක් ඉතිරි කරයි
-                    const val = e.target.value.replace(/-/g, '');
-                    setForm({ ...form, stockQty: val });
-                  }}
-                  disabled={!!form.id}
+               // Minus (-) ලකුණු සහ අකුරු ඉවත් කර ධන අංක පමණක් ඉතිරි කරයි
+                  const val = e.target.value.replace(/-/g, '');
+                  setForm({ ...form, stockQty: val });
+                }}
+                disabled={!!form.id}
                 />
               </div>
               <div className="field">
@@ -621,45 +710,15 @@ export default function InventoryPage() {
       </Modal>
 
       {/* Barcode Label Modal */}
-      <Modal open={!!barcodeFor} onClose={() => setBarcodeFor(null)} width={400} align="center">
+      <Modal open={!!barcodeFor} onClose={() => setBarcodeFor(null)} width={340} align="center">
         {barcodeFor && (
           <>
             <h2>{barcodeFor.name}</h2>
             <div style={{ border: '1px solid var(--line)', borderRadius: 8, padding: 10, background: '#fff' }}>
-              <svg ref={svgRef} style={{ display: 'block', width: '100%', height: 'auto', minHeight: 80 }} />
+              <svg ref={svgRef} style={{ width: '100%', height: '80px' }} />
             </div>
             <p style={{ fontSize: 12, color: 'var(--muted)', marginTop: 8 }}>
               Print this label and stick it on the item / shelf
-            </p>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 8, textAlign: 'left' }}>
-              <div className="field" style={{ marginBottom: 0 }}>
-                <label>Label width (mm)</label>
-                <input
-                  type="number" min="20" max="120" step="0.5"
-                  value={labelCfg.width}
-                  onChange={(e) => setLabelCfg({ ...labelCfg, width: e.target.value })}
-                />
-              </div>
-              <div className="field" style={{ marginBottom: 0 }}>
-                <label>Label height (mm)</label>
-                <input
-                  type="number" min="20" max="120" step="0.5"
-                  value={labelCfg.height}
-                  onChange={(e) => setLabelCfg({ ...labelCfg, height: e.target.value })}
-                />
-              </div>
-              <div className="field" style={{ marginBottom: 0 }}>
-                <label>Copies</label>
-                <input
-                  type="number" min="1" max="100"
-                  value={labelCopies}
-                  onChange={(e) => setLabelCopies(e.target.value)}
-                />
-              </div>
-            </div>
-            <p style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 6, textAlign: 'left' }}>
-              Width = across the roll, height = along the roll. Use the same size in the printer&apos;s
-              paper settings, and set Margins to &quot;None&quot; in the print window. Saved on this device.
             </p>
             <div className="modal-actions" style={{ justifyContent: 'center' }}>
               <button type="button" className="btn btn-secondary" onClick={() => setBarcodeFor(null)}>Close</button>
