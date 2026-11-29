@@ -35,6 +35,8 @@ export default function InventoryPage() {
   const [stockFor, setStockFor] = useState(null);
   const [stock, setStock] = useState({ change: '', reason: '' });
   const [barcodeFor, setBarcodeFor] = useState(null);
+  const [barcodeScale, setBarcodeScale] = useState(1); // 0.6 = Small, 1 = Medium, 1.4 = Large
+  const [labelCopies, setLabelCopies] = useState('1');
   const svgRef = useRef(null);
 
   // Manager හෝ Admin ද යන්න පරීක්ෂා කරන Condition එක
@@ -64,19 +66,20 @@ export default function InventoryPage() {
     return filtered.slice(start, start + PAGE_SIZE);
   }, [filtered, safeCurrentPage]);
 
-  // Draw the barcode whenever the barcode modal opens
+  // Draw the barcode whenever the barcode modal opens or scale changes
   useEffect(() => {
     if (barcodeFor && svgRef.current) {
+      // barHeight scales between 30px (small) and 80px (large) based on barcodeScale
+      const barH = Math.round(30 + barcodeScale * 35);
       JsBarcode(svgRef.current, barcodeFor.barcode, {
         format: 'CODE128',
-        displayValue: true,
-        height: 60,
-        fontSize: 14,
-        margin: 5,
-        width: 2,
+        displayValue: false,   // We render the code text ourselves below the SVG
+        height: barH,
+        margin: 2,
+        width: Math.max(1, Math.round(barcodeScale * 1.8)),
       });
     }
-  }, [barcodeFor]);
+  }, [barcodeFor, barcodeScale]);
 
   const setF = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
@@ -210,15 +213,14 @@ async function save() {
   }
 
 
-  // Barcode Print Function — portrait thermal label (50mm wide × 80mm tall)
+  // Barcode Print Function — landscape thermal label (80mm wide × 50mm tall)
+  // Prints only: product name → barcode bars → barcode number. No price.
   function printBarcode() {
     if (!svgRef.current) return;
 
-    const copiesStr = window.prompt('How many labels to print?', '1');
-    if (copiesStr === null) return;
-    const copies = Math.max(1, Math.min(100, parseInt(copiesStr, 10) || 1));
+    const copies = Math.max(1, Math.min(100, parseInt(labelCopies, 10) || 1));
 
-    // Clone the preview SVG and strip fixed width/height so it scales freely
+    // Clone the preview SVG (bars only, no text) and strip inline sizing
     const rawSvg = svgRef.current.cloneNode(true);
     rawSvg.removeAttribute('width');
     rawSvg.removeAttribute('height');
@@ -226,16 +228,19 @@ async function save() {
     const svgHTML = rawSvg.outerHTML;
 
     const esc = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-    const name = esc(barcodeFor?.name || '');
-    const price = barcodeFor?.price || 0;
+    const name  = esc(barcodeFor?.name    || '');
+    const code  = esc(barcodeFor?.barcode || '');
 
-    // Each label is a fixed 50mm x 80mm block — nothing can overflow into the next sticker
+    // Scale controls how tall the barcode bars are (height is now limited — only 50mm tall)
+    // 0.6→small (16mm bars), 1.0→medium (22mm bars), 1.4→large (28mm bars)
+    const barsMaxMm = Math.round(10 + barcodeScale * 12);
+
+    // Each label: name tightly above bars, code tightly below — no price
     const label = `
 <div class="lbl">
   <div class="lname">${name}</div>
-  <div class="bars">${svgHTML}</div>
-  <div class="code">${esc(barcodeFor?.barcode || '')}</div>
-  <div class="price">Rs. ${esc(price)}</div>
+  <div class="bars"><div class="svg-wrap">${svgHTML}</div></div>
+  <div class="code">${code}</div>
 </div>`;
 
     const w = window.open('', '_blank');
@@ -250,59 +255,60 @@ async function save() {
 <meta charset="utf-8">
 <title>Label — ${name}</title>
 <style>
-  /* Portrait 50mm x 80mm — matches the physical sticker roll */
-  @page { size: 50mm 80mm; margin: 0; }
+  /* Landscape 80mm wide × 50mm tall — matches the physical sticker roll */
+  @page { size: 80mm 50mm; margin: 0; }
   *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
   html, body {
-    width: 50mm;
+    width: 80mm;
     background: #fff;
     font-family: Arial, Helvetica, sans-serif;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
   }
-  /* Each label is EXACTLY the page size with hard overflow: hidden
-     so the browser can never push content onto the next sticker */
+  /* Exact label size — overflow: hidden prevents any bleed onto the next sticker */
   .lbl {
-    width: 50mm;
-    height: 80mm;
+    width: 80mm;
+    height: 50mm;
     overflow: hidden;
-    display: grid;
-    grid-template-rows: auto 1fr auto auto;
+    display: flex;
+    flex-direction: column;
     align-items: center;
-    padding: 2.5mm 3mm;
+    justify-content: center;
+    padding: 2mm 3mm;
     text-align: center;
     page-break-after: always;
     break-after: page;
   }
   .lbl:last-child { page-break-after: auto; break-after: auto; }
+  /* Name sits immediately above the bars — just 1mm gap */
   .lname {
-    font-size: 3.2mm;
+    font-size: 3.6mm;
     font-weight: 700;
-    line-height: 1.25;
+    line-height: 1.2;
+    max-width: 74mm;
     overflow: hidden;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    word-break: break-word;
-    padding-bottom: 1mm;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    margin-bottom: 1mm;
   }
-  /* Bars fill the flexible middle row but are capped so they never overflow */
-  .bars { min-height: 0; display: flex; align-items: center; }
-  .bars svg {
+  /* Bars fill the width of the label */
+  .svg-wrap {
+    width: 74mm;
+    display: block;
+    line-height: 0;
+  }
+  .svg-wrap svg {
     display: block;
     width: 100%;
     height: auto;
-    max-height: 42mm;
+    max-height: ${barsMaxMm}mm;
   }
+  /* Code number sits immediately below bars — just 0.8mm gap */
   .code {
-    font-size: 2.5mm;
+    font-size: 2.8mm;
+    font-weight: 600;
     letter-spacing: 0.3mm;
-    padding-top: 0.8mm;
-  }
-  .price {
-    font-size: 4mm;
-    font-weight: 700;
-    padding-top: 1mm;
+    margin-top: 0.8mm;
   }
 </style>
 </head>
@@ -710,19 +716,82 @@ ${Array(copies).fill(label).join('')}
       </Modal>
 
       {/* Barcode Label Modal */}
-      <Modal open={!!barcodeFor} onClose={() => setBarcodeFor(null)} width={340} align="center">
+      <Modal open={!!barcodeFor} onClose={() => setBarcodeFor(null)} width={360} align="center">
         {barcodeFor && (
           <>
-            <h2>{barcodeFor.name}</h2>
-            <div style={{ border: '1px solid var(--line)', borderRadius: 8, padding: 10, background: '#fff' }}>
-              <svg ref={svgRef} style={{ width: '100%', height: '80px' }} />
+            <h2 style={{ marginBottom: 10 }}>{barcodeFor.name}</h2>
+
+            {/* Live label preview — mirrors exactly what will be printed */}
+            <div style={{
+              border: '1px solid var(--line)', borderRadius: 8,
+              background: '#fff', padding: '10px 10px 6px',
+              display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 2,
+            }}>
+              {/* Product name tight above bars */}
+              <div style={{ fontSize: 12, fontWeight: 700, textAlign: 'center',
+                            maxWidth: '100%', overflow: 'hidden', whiteSpace: 'nowrap',
+                            textOverflow: 'ellipsis' }}>
+                {barcodeFor.name}
+              </div>
+              {/* Bars-only SVG */}
+              <svg ref={svgRef} style={{ display: 'block', width: '100%', height: 'auto' }} />
+              {/* Barcode number tight below bars */}
+              <div style={{ fontSize: 10, fontWeight: 600, letterSpacing: 1, marginTop: 1 }}>
+                {barcodeFor.barcode}
+              </div>
             </div>
-            <p style={{ fontSize: 12, color: 'var(--muted)', marginTop: 8 }}>
-              Print this label and stick it on the item / shelf
+
+            {/* Size presets + fine slider */}
+            <div style={{ marginTop: 14 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between',
+                            alignItems: 'center', marginBottom: 6 }}>
+                <span style={{ fontSize: 12, fontWeight: 600 }}>Barcode size</span>
+                <div style={{ display: 'flex', gap: 4 }}>
+                  {[['S', 0.6], ['M', 1.0], ['L', 1.4]].map(([label, val]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      onClick={() => setBarcodeScale(val)}
+                      style={{
+                        padding: '2px 10px', fontSize: 12, borderRadius: 5, cursor: 'pointer',
+                        border: '1px solid var(--line)',
+                        background: Math.abs(barcodeScale - val) < 0.05 ? 'var(--accent)' : '#f4f2ec',
+                        color:      Math.abs(barcodeScale - val) < 0.05 ? '#fff' : 'inherit',
+                        fontWeight: 600,
+                      }}
+                    >{label}</button>
+                  ))}
+                </div>
+              </div>
+              <input
+                type="range" min="0.4" max="1.6" step="0.05"
+                value={barcodeScale}
+                onChange={(e) => setBarcodeScale(parseFloat(e.target.value))}
+                style={{ width: '100%', accentColor: 'var(--accent)' }}
+              />
+            </div>
+
+            {/* Copies input */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 12 }}>
+              <label style={{ fontSize: 12, fontWeight: 600, whiteSpace: 'nowrap' }}>Copies</label>
+              <input
+                type="number" min="1" max="100"
+                value={labelCopies}
+                onChange={(e) => setLabelCopies(e.target.value)}
+                style={{ width: 70, textAlign: 'center' }}
+              />
+              <span style={{ fontSize: 11, color: 'var(--muted)' }}>
+                label{labelCopies !== '1' ? 's' : ''}
+              </span>
+            </div>
+
+            <p style={{ fontSize: 11, color: 'var(--muted)', marginTop: 8, textAlign: 'left' }}>
+              Set Margins → <strong>None</strong> and Scale → <strong>100%</strong> in the print dialog.
             </p>
-            <div className="modal-actions" style={{ justifyContent: 'center' }}>
+
+            <div className="modal-actions" style={{ justifyContent: 'center', marginTop: 10 }}>
               <button type="button" className="btn btn-secondary" onClick={() => setBarcodeFor(null)}>Close</button>
-              <button type="button" className="btn btn-primary" onClick={printBarcode}>Print</button>
+              <button type="button" className="btn btn-primary" onClick={printBarcode}>🖨 Print</button>
             </div>
           </>
         )}
