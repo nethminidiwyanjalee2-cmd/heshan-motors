@@ -210,143 +210,115 @@ async function save() {
   }
 
 
-  // Barcode Print Function — 80mm x 50mm Thermal Label
-function printBarcode() {
-  if (!svgRef.current) return;
+  // Barcode Print Function — portrait thermal label (50mm wide × 80mm tall)
+  function printBarcode() {
+    if (!svgRef.current) return;
 
-  const copiesStr = window.prompt('How many labels to print?', '1');
-  if (copiesStr === null) return; // cancelled
-  const copies = Math.max(1, Math.min(100, parseInt(copiesStr, 10) || 1));
+    const copiesStr = window.prompt('How many labels to print?', '1');
+    if (copiesStr === null) return;
+    const copies = Math.max(1, Math.min(100, parseInt(copiesStr, 10) || 1));
 
-  const svg = svgRef.current.outerHTML;
-  const name = (barcodeFor?.name || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const price = barcodeFor?.price || 0;
+    // Clone the preview SVG and strip fixed width/height so it scales freely
+    const rawSvg = svgRef.current.cloneNode(true);
+    rawSvg.removeAttribute('width');
+    rawSvg.removeAttribute('height');
+    rawSvg.style.cssText = '';
+    const svgHTML = rawSvg.outerHTML;
 
-  const labelHTML = `
-    <div class="label-page">
-      <div class="label-container">
-        <div class="label-title">${name}</div>
-        ${svg}
-        <div class="label-price">Rs. ${price}</div>
-      </div>
-    </div>`;
+    const esc = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    const name = esc(barcodeFor?.name || '');
+    const price = barcodeFor?.price || 0;
 
-  const allLabels = Array(copies).fill(labelHTML).join('');
+    // Each label is a fixed 50mm x 80mm block — nothing can overflow into the next sticker
+    const label = `
+<div class="lbl">
+  <div class="lname">${name}</div>
+  <div class="bars">${svgHTML}</div>
+  <div class="code">${esc(barcodeFor?.barcode || '')}</div>
+  <div class="price">Rs. ${esc(price)}</div>
+</div>`;
 
-  const w = window.open('', '_blank');
-  if (!w) {
-    alert('Please allow pop-ups for this website in your browser settings to print barcode labels.');
-    return;
+    const w = window.open('', '_blank');
+    if (!w) {
+      alert('Please allow pop-ups for this website in your browser settings to print barcode labels.');
+      return;
+    }
+
+    w.document.write(`<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Label — ${name}</title>
+<style>
+  /* Portrait 50mm x 80mm — matches the physical sticker roll */
+  @page { size: 50mm 80mm; margin: 0; }
+  *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    width: 50mm;
+    background: #fff;
+    font-family: Arial, Helvetica, sans-serif;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
-
-  w.document.write(`
-    <!DOCTYPE html>
-    <html>
-      <head>
-        <title>Barcode Label — ${name}</title>
-        <style>
-          /* FIX 1: landscape ඉවත් කළා */
-          @page {
-            size: 80mm 50mm;
-            margin: 0;
-          }
-
-          *, *::before, *::after {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-            -webkit-print-color-adjust: exact;
-            color-adjust: exact;
-            print-color-adjust: exact;
-          }
-
-          html, body {
-            width: 80mm;
-            background: #fff;
-            font-family: Arial, Helvetica, sans-serif;
-          }
-
-          .label-page {
-            position: relative;
-            width: 80mm;
-            height: 50mm;
-            page-break-after: always;
-            break-after: page;
-            page-break-inside: avoid;
-            break-inside: avoid;
-            overflow: hidden;
-          }
-
-          /* FIX 2: last-child වෙනුවට last-of-type */
-          .label-page:last-of-type {
-            page-break-after: auto;
-            break-after: auto;
-          }
-
-          .label-container {
-            width: 80mm;
-            height: 50mm;
-            display: flex;
-            flex-direction: column;
-            align-items: center;
-            justify-content: center;
-            padding: 3mm 4mm;
-            overflow: hidden;
-          }
-
-          .label-container, .label-container * {
-            color: #000000 !important;
-            font-weight: bold !important;
-          }
-
-          .label-title {
-            font-size: 13px;
-            text-align: center;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            max-width: 74mm;
-            line-height: 1.2;
-            margin-bottom: 2mm;
-          }
-
-          svg {
-            display: block;
-            width: 90% !important;
-            max-width: 74mm !important;
-            height: auto !important;
-            max-height: 25mm !important;
-            margin: 0 auto;
-          }
-
-          .label-price {
-            font-size: 14px;
-            margin-top: 2mm;
-            text-align: center;
-          }
-
-          @media print {
-            @page {
-              size: 80mm 50mm;  /* FIX 1: මෙතනත් landscape ඉවත් කළා */
-              margin: 0;
-            }
-          }
-        </style>
-      </head>
-      <body>
-        ${allLabels}
-        <script>
-          window.onload = function () {
-            window.onafterprint = function () { window.close(); };
-            window.focus();
-            window.print();
-          };
-        </script>
-      </body>
-    </html>
-  `);
-  w.document.close();
-}
+  /* Each label is EXACTLY the page size with hard overflow: hidden
+     so the browser can never push content onto the next sticker */
+  .lbl {
+    width: 50mm;
+    height: 80mm;
+    overflow: hidden;
+    display: grid;
+    grid-template-rows: auto 1fr auto auto;
+    align-items: center;
+    padding: 2.5mm 3mm;
+    text-align: center;
+    page-break-after: always;
+    break-after: page;
+  }
+  .lbl:last-child { page-break-after: auto; break-after: auto; }
+  .lname {
+    font-size: 3.2mm;
+    font-weight: 700;
+    line-height: 1.25;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    word-break: break-word;
+    padding-bottom: 1mm;
+  }
+  /* Bars fill the flexible middle row but are capped so they never overflow */
+  .bars { min-height: 0; display: flex; align-items: center; }
+  .bars svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-height: 42mm;
+  }
+  .code {
+    font-size: 2.5mm;
+    letter-spacing: 0.3mm;
+    padding-top: 0.8mm;
+  }
+  .price {
+    font-size: 4mm;
+    font-weight: 700;
+    padding-top: 1mm;
+  }
+</style>
+</head>
+<body>
+${Array(copies).fill(label).join('')}
+<script>
+  window.onload = function () {
+    window.onafterprint = function () { window.close(); };
+    window.focus();
+    window.print();
+  };
+<\/script>
+</body>
+</html>`);
+    w.document.close();
+  }
 
   if (loading) return <div style={{ padding: 20 }}>Loading Inventory...</div>;
 
